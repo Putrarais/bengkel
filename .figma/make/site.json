@@ -1,0 +1,10 @@
+{
+  "description": "An interactive demo button that magnetically draws nearby elements toward it, showcasing a playful motion effect for designers and developers.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
