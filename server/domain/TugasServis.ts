@@ -1,5 +1,5 @@
-import type { OrderServis } from './OrderServis';
-import type { Pelanggan } from './Pelanggan';
+import type { OrderServis } from './OrderServis.js';
+import type { Pelanggan } from './Pelanggan.js';
 
 /** Satu pekerjaan di antrean seorang Mekanik. */
 export class TugasServis {

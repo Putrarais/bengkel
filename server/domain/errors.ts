@@ -34,3 +34,13 @@ export function pesanDariError(error: unknown): string {
 export class UnauthorizedException extends AppException {
   constructor(message: string) { super(message, 401); }
 }
+
+/** Peran pengguna tidak boleh mengakses fitur ini. */
+export class ForbiddenException extends AppException {
+  constructor(message: string) { super(message, 403); }
+}
+
+/** Data bentrok dengan data yang sudah ada (mis. plat atau username kembar). */
+export class ConflictException extends AppException {
+  constructor(message: string) { super(message, 409); }
+}

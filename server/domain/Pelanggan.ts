@@ -1,5 +1,5 @@
-import type { Kendaraan } from './Kendaraan';
-import { Orang } from './Orang';
+import type { Kendaraan } from './Kendaraan.js';
+import { Orang } from './Orang.js';
 
 /** Pelanggan mewarisi Orang dan memiliki satu Kendaraan (agregasi). */
 export class Pelanggan extends Orang {

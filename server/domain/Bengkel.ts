@@ -1,8 +1,8 @@
-import { InvalidArgumentException } from './errors';
-import { Kendaraan } from './Kendaraan';
-import type { Mekanik } from './Mekanik';
-import type { TugasServis } from './TugasServis';
-import { wajibIsi } from './validasi';
+import { InvalidArgumentException } from './errors.js';
+import { Kendaraan } from './Kendaraan.js';
+import type { Mekanik } from './Mekanik.js';
+import type { TugasServis } from './TugasServis.js';
+import { wajibIsi } from './validasi.js';
 
 /** Bengkel memiliki banyak Mekanik (komposisi). */
 export class Bengkel {

@@ -1,5 +1,5 @@
-import { InvalidArgumentException } from './errors';
-import { wajibIsi } from './validasi';
+import { InvalidArgumentException } from './errors.js';
+import { wajibIsi } from './validasi.js';
 
 /**
  * «Abstract» Orang — induk dari Pelanggan dan Mekanik.

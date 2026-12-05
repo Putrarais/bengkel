@@ -1,4 +1,4 @@
-import { InvalidArgumentException } from './errors';
+import { InvalidArgumentException } from './errors.js';
 
 export function wajibIsi(nilai: string | undefined, label: string): string {
   const bersih = (nilai ?? '').trim();

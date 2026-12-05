@@ -1,4 +1,4 @@
-import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import fs from 'node:fs'
@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
 react(),
       tailwindcss(),
+      bengkelApiDev(),
       figmaSiteConfiguration(siteConfiguration),
       figmaErrorOverlayReplay(),
       figmaReactRefreshBoundaryFallback(),
@@ -446,6 +447,32 @@ function figmaLinkedPackageSourcemaps(): Plugin {
       })
       delete map.sourceRoot
       return { code: code.replace(sourceMappingUrl, ''), map }
+    },
+  }
+}
+
+
+/**
+ * Menjalankan fungsi Vercel `api/index.ts` di server dev Vite, sehingga POST /api bekerja
+ * secara lokal persis seperti di Vercel. Variabel server dibaca dari .env.local.
+ */
+function bengkelApiDev(): Plugin {
+  return {
+    name: 'bengkel-api-dev',
+    apply: 'serve',
+    configureServer(server) {
+      const env = loadEnv(server.config.mode, process.cwd(), '')
+      for (const kunci of ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'AUTH_SECRET']) {
+        if (env[kunci] && !process.env[kunci]) process.env[kunci] = env[kunci]
+      }
+      server.middlewares.use('/api', async (req, res, next) => {
+        try {
+          const modul = await server.ssrLoadModule('/api/index.ts')
+          await modul.default(req, res)
+        } catch (error) {
+          next(error as Error)
+        }
+      })
     },
   }
 }

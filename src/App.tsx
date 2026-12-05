@@ -1,20 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bengkel, InvalidArgumentException, ItemServis, Pelanggan, pesanDariError, type TugasServis } from './domain';
-import { BengkelService, type SnapshotBengkel, type Transaksi as Transaction } from './services/BengkelService';
-import type { Autentikasi, Sesi } from './services/Autentikasi';
-import { buatKlienSupabase } from './services/klienSupabase';
-import { SupabaseAutentikasi } from './services/SupabaseAutentikasi';
-import { SupabasePenyimpanan } from './services/SupabasePenyimpanan';
+import type { PelangganDto, LayananDto, MontirDto, SesiDto, TugasDto, Transaksi as Transaction } from '../server/tipe';
+import { ApiClient, ApiError, pesanDariError } from './api/ApiClient';
+import { LayananBengkel, dataKosong, type DataMuat } from './api/LayananBengkel';
+import { cetakNota } from './nota';
 
-// Composition root: semua ketergantungan disusun di sini lalu disuntikkan (Dependency Injection).
-function susunLayanan() {
-  const klien = buatKlienSupabase();
-  if (!klien) return null;
-  const autentikasi = new SupabaseAutentikasi(klien);
-  return { autentikasi, service: new BengkelService(new SupabasePenyimpanan(klien), autentikasi) };
-}
-const layanan = susunLayanan();
-const snapshotKosong: SnapshotBengkel = { bengkel: new Bengkel('Bengkel'), katalog: [], pelanggan: [], transaksi: [], jumlahEntri: 0 };
+// Composition root browser: ApiClient dibungkus kelas layanan; browser tidak memegang kunci basis data.
+const layananBengkel = new LayananBengkel(new ApiClient());
 
 type IconName = 'users' | 'wrench' | 'car' | 'user' | 'phone' | 'grid' | 'save' | 'trash' | 'arrow' | 'gear' | 'shield';
 function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: string }) {
@@ -36,7 +27,7 @@ function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: str
 
 const pages = [
   { title: 'Data Petugas', icon: 'users', description: 'Kelola informasi dan akses tim bengkel Anda.' },
-  { title: 'Data Pelanggan', icon: 'car', description: 'Catat pelanggan, kendaraan, dan mentir yang menangani.' },
+  { title: 'Data Pelanggan', icon: 'car', description: 'Catat pelanggan dan kendaraannya. Plat nomor harus unik.' },
   { title: 'Jenis Servis', icon: 'wrench', description: 'Atur layanan bengkel dan harga servis kendaraan.' },
   { title: 'Riwayat Transaksi', icon: 'grid', description: 'Telusuri catatan servis, biaya, dan status pengerjaan pelanggan.' },
   { title: 'Work Order', icon: 'wrench', description: 'Pilih kendaraan, montir, dan beberapa jasa atau sparepart.' },
@@ -57,7 +48,6 @@ const fields = [
     { label: 'Merek kendaraan', placeholder: 'Contoh: Toyota Avanza', icon: 'car' },
     { label: 'Spek kendaraan', placeholder: 'Contoh: 1.5 G MT, 2022', icon: 'gear' },
     { label: 'Plat kendaraan', placeholder: 'Contoh: B 1234 ABC', icon: 'grid' },
-    { label: 'Pilih montir', placeholder: 'Pilih montir', icon: 'users', options: ['Andi', 'Budi', 'Dimas'] },
   ],
   [
     { label: 'Nama servis', placeholder: 'Contoh: Ganti oli mesin', icon: 'wrench' },
@@ -92,20 +82,27 @@ function MagneticActions({ onReset }: { onReset: () => void }) {
   );
 }
 
-function ServicePage({ customer, name, bengkel, onComplete, onBack }: {
-  customer: boolean; name: string; bengkel: Bengkel; onComplete: (id: string) => void; onBack: () => void;
+function ServicePage({ customer, name, tugas, onCek, onComplete, onBack }: {
+  customer: boolean; name: string; tugas: TugasDto[]; onCek: (plat: string) => Promise<TugasDto | null>;
+  onComplete: (id: string) => void; onBack: () => void;
 }) {
   const [plate, setPlate] = useState('');
   const [searched, setSearched] = useState('');
-  const mekanik = bengkel.cariMekanik(name);
-  const mine = mekanik ? [...mekanik.getListTugas()] : [];
-  const active = mekanik ? mekanik.antreanAktif() : [];
-  const found = searched ? bengkel.cariTugasTerakhirByPlat(searched) : undefined;
-  const status = (entry: TugasServis) => bengkel.statusTugas(entry);
-  const queue = bengkel.semuaTugas();
-  function row(entry: TugasServis, masked = false) {
+  const [found, setFound] = useState<TugasDto | null>(null);
+  const [cekGalat, setCekGalat] = useState('');
+  const mine = tugas;
+  const active = tugas.filter(entry => !entry.selesai);
+  const queue = tugas;
+  async function cek(e: React.FormEvent) {
+    e.preventDefault();
+    const nilai = plate.trim();
+    setSearched(nilai); setCekGalat(''); setFound(null);
+    try { setFound(await onCek(nilai)); } catch (error) { setCekGalat(pesanDariError(error)); }
+  }
+  const status = (entry: TugasDto) => entry.status;
+  function row(entry: TugasDto) {
     return <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dce3ef] bg-[#f7f9fd] p-4">
-      <div><p className="font-semibold tracking-wide">{masked ? entry.plat.replace(/\d+/g, '•••') : entry.plat}</p><p className="mt-1 text-sm text-slate-600">{entry.jenisKendaraan} · {entry.namaMekanik}</p>{entry.layanan && <p className="mt-1 text-sm text-[#355583]">{entry.layanan}</p>}</div>
+      <div><p className="font-semibold tracking-wide">{entry.plat}</p><p className="mt-1 text-sm text-slate-600">{entry.jenis} · {entry.montir}</p>{entry.layanan && <p className="mt-1 text-sm text-[#355583]">{entry.layanan}</p>}</div>
       <span className="inline-flex flex-wrap items-center gap-3">
         <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${entry.selesai ? 'bg-green-100 text-green-800' : status(entry) === 'Sedang diproses' ? 'bg-amber-100 text-amber-900' : 'bg-slate-200 text-slate-700'}`}>{status(entry)}</span>
         {!customer && active[0]?.id === entry.id && (
@@ -128,13 +125,13 @@ function ServicePage({ customer, name, bengkel, onComplete, onBack }: {
       <p className="mb-7 mt-5 text-sm leading-6 text-slate-600">{customer ? 'Masukkan plat nomor lengkap untuk melihat status servis kendaraan Anda.' : 'Kerjakan kendaraan sesuai urutan. Selesaikan servis untuk melanjutkan antrean berikutnya.'}</p>
       <section className="space-y-5 rounded-2xl border border-[#dce2ec] bg-white p-5 shadow-xl shadow-blue-950/5 md:p-8">
         {customer ? <>
-          <form onSubmit={e => { e.preventDefault(); setSearched(plate.trim()); }} className="flex flex-wrap gap-3">
+          <form onSubmit={cek} className="flex flex-wrap gap-3">
             <label className="w-full text-sm font-medium" htmlFor="plate-check">Plat nomor Anda</label>
             <input id="plate-check" required value={plate} onChange={e => setPlate(e.target.value)} placeholder="Contoh: E 1234 AB" className="min-h-12 min-w-0 flex-1 rounded-lg border border-slate-300 px-4 text-sm uppercase outline-none focus-visible:ring-2 focus-visible:ring-blue-700" />
             <button className="min-h-12 rounded-lg bg-[#122d68] px-7 text-sm font-semibold text-white focus-visible:ring-2 focus-visible:ring-amber-600">Cek</button>
           </form>
-          {searched && <div role="status" className="space-y-3 border-t border-slate-200 pt-5"><h2 className="text-base font-semibold">Hasil pencarian</h2>{found ? row(found) : <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Plat tidak ditemukan. Pastikan nomor benar atau hubungi petugas bengkel.</p>}</div>}
-          {['Sedang diproses', 'Menunggu antrean'].map((title, group) => <div key={title}><h2 className="mb-3 text-sm font-semibold">{title}</h2><div className="space-y-3">{queue.filter(entry => !entry.selesai && (group === 0 ? status(entry) === 'Sedang diproses' : status(entry) !== 'Sedang diproses')).map(entry => row(entry, true))}<p className="text-xs text-slate-600">{queue.filter(entry => !entry.selesai && (group === 0 ? status(entry) === 'Sedang diproses' : status(entry) !== 'Sedang diproses')).length} kendaraan</p></div></div>)}
+          {searched && <div role="status" className="space-y-3 border-t border-slate-200 pt-5"><h2 className="text-base font-semibold">Hasil pencarian</h2>{found ? row(found) : cekGalat ? <p className="rounded-lg bg-red-100 p-4 text-sm text-red-900">{cekGalat}</p> : <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Plat tidak ditemukan. Pastikan nomor benar atau hubungi petugas bengkel.</p>}</div>}
+          {['Sedang diproses', 'Menunggu antrean'].map((title, group) => <div key={title}><h2 className="mb-3 text-sm font-semibold">{title}</h2><div className="space-y-3">{queue.filter(entry => !entry.selesai && (group === 0 ? status(entry) === 'Sedang diproses' : status(entry) !== 'Sedang diproses')).map(entry => row(entry))}<p className="text-xs text-slate-600">{queue.filter(entry => !entry.selesai && (group === 0 ? status(entry) === 'Sedang diproses' : status(entry) !== 'Sedang diproses')).length} kendaraan</p></div></div>)}
         </> : <>
           <div className="flex items-center justify-between"><h2 className="font-semibold">Antrean servis · {name}</h2><span className="text-sm text-slate-600">{active.length} kendaraan aktif</span></div>
           <div className="space-y-3">{active.map(entry => row(entry))}{!active.length && <p className="rounded-xl bg-[#f1f5fa] p-5 text-sm text-slate-600">Belum ada antrean aktif untuk Anda.</p>}</div>
@@ -258,60 +255,50 @@ function TransactionRow({ item, expanded, onToggle }: { item: Transaction; expan
       <td className="px-5 py-5"><span className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold ${item.status === 'Selesai' ? 'bg-green-100 text-green-800' : item.status === 'Sedang diproses' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}`}>{item.status}</span></td>
       <td className="px-5 py-5"><button aria-expanded={expanded} onClick={onToggle} className="min-h-11 rounded-lg border border-slate-300 px-3 font-medium focus-visible:ring-2 focus-visible:ring-blue-700">{expanded ? 'Tutup' : 'Lihat'}</button></td>
     </tr>
-    {expanded && <tr><td colSpan={6} className="border-b border-slate-200 bg-[#f6f8fc] px-5 py-5"><div className="flex flex-wrap gap-x-12 gap-y-3 text-sm"><p><span className="text-slate-600">Montir: </span>{item.mechanic}</p><p><span className="text-slate-600">Waktu pencatatan: </span>{item.date}</p><p><span className="text-slate-600">Pembayaran: </span>Belum dilacak</p></div></td></tr>}
+    {expanded && <tr><td colSpan={6} className="border-b border-slate-200 bg-[#f6f8fc] px-5 py-5"><div className="flex flex-wrap gap-x-12 gap-y-3 text-sm"><p><span className="text-slate-600">Montir: </span>{item.mechanic}</p><p><span className="text-slate-600">Waktu pencatatan: </span>{item.date}</p><p><span className="text-slate-600">Pembayaran: </span>Belum dilacak</p><button type="button" onClick={() => cetakNota(item)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 font-medium focus-visible:ring-2 focus-visible:ring-blue-700">Cetak nota</button></div></td></tr>}
   </>;
 }
 
-function WorkOrder({ customers, catalog, mechanics, bengkel, onSave }: {
-  customers: Pelanggan[]; catalog: ItemServis[]; mechanics: string[]; bengkel: Bengkel;
-  onSave: (pelanggan: Pelanggan, mekanik: string, items: ItemServis[]) => Promise<void>;
+function WorkOrder({ customers, catalog, montir, onSave }: {
+  customers: PelangganDto[]; catalog: LayananDto[]; montir: MontirDto[];
+  onSave: (pelangganId: number, montirId: string, layananIds: number[]) => Promise<void>;
 }) {
   const [vehicle, setVehicle] = useState('');
   const [mechanic, setMechanic] = useState('');
   const [items, setItems] = useState<number[]>([]);
   const [message, setMessage] = useState('');
   const selected = vehicle === '' ? undefined : customers[Number(vehicle)];
-  const available = catalog.map((entry, id) => ({ entry, id })).filter(({ entry }) =>
-    selected !== undefined && entry.cocokUntuk(selected.getKendaraan()));
-  const total = items.reduce((sum, id) => sum + (catalog[id]?.getHarga() ?? 0), 0);
-  const aktif = mechanic ? bengkel.cariMekanik(mechanic)?.antreanAktif().length ?? 0 : 0;
+  const available = catalog.filter(entry => selected !== undefined && (entry.jenis === 'Semua' || entry.jenis === selected.jenis));
+  const hargaDari = (id: number) => catalog.find(entry => entry.id === id)?.harga ?? 0;
+  const total = items.reduce((sum, id) => sum + hargaDari(id), 0); // hanya perkiraan; total resmi dihitung server
+  const aktif = montir.find(m => m.id === mechanic)?.aktif ?? 0;
+  const namaMontir = montir.find(m => m.id === mechanic)?.nama ?? '';
   const control = 'min-h-12 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus-visible:ring-2 focus-visible:ring-blue-700';
   return <form onSubmit={async e => {
     e.preventDefault();
     try {
-      if (!selected || !items.length || !mechanic) throw new InvalidArgumentException('Pilih kendaraan, montir, dan minimal satu layanan.');
-      await onSave(selected, mechanic, items.map(id => catalog[id]));
+      if (!selected || !items.length || !mechanic) throw new ApiError('Pilih kendaraan, montir, dan minimal satu layanan.', 422);
+      await onSave(selected.id, mechanic, items);
       setItems([]); setVehicle(''); setMechanic('');
       setMessage('Work order tersimpan dan masuk antrean montir.');
     } catch (error) { setMessage(pesanDariError(error)); }
   }} className="relative space-y-6 rounded-2xl border border-[#dce2ec] bg-white p-6 shadow-xl shadow-blue-950/5 lg:p-8">
     <div><h2 className="text-lg font-semibold">Work order baru</h2><p className="mt-1 text-sm text-slate-600">Adaptasi alur lampiran · pilih kendaraan yang sudah terdaftar.</p></div>
     <div className="grid gap-5 lg:grid-cols-2">
-      <label className="space-y-2 text-sm font-medium"><span>Kendaraan pelanggan</span><select required value={vehicle} onChange={e => { setVehicle(e.target.value); setItems([]); }} className={control}><option value="">Pilih kendaraan</option>{customers.map((entry, index) => <option key={index} value={index}>{entry.getKendaraan().getPlatNomor()} · {entry.getNama()}</option>)}</select></label>
-      <label className="space-y-2 text-sm font-medium"><span>Montir yang diminta</span><select required value={mechanic} onChange={e => setMechanic(e.target.value)} className={control}><option value="">Pilih montir</option>{mechanics.map(name => <option key={name}>{name}</option>)}</select></label>
+      <label className="space-y-2 text-sm font-medium"><span>Kendaraan pelanggan</span><select required value={vehicle} onChange={e => { setVehicle(e.target.value); setItems([]); }} className={control}><option value="">Pilih kendaraan</option>{customers.map((entry, index) => <option key={entry.id} value={index}>{entry.plat} · {entry.nama}</option>)}</select></label>
+      <label className="space-y-2 text-sm font-medium"><span>Montir yang diminta</span><select required value={mechanic} onChange={e => setMechanic(e.target.value)} className={control}><option value="">Pilih montir</option>{montir.map(m => <option key={m.id} value={m.id}>{m.nama}</option>)}</select></label>
     </div>
-    {mechanic && <p className="rounded-lg bg-blue-50 p-3 text-sm text-[#224471]">{aktif} kendaraan aktif pada {mechanic}. {aktif > 0 ? 'Work order baru akan menunggu antrean.' : 'Work order baru akan langsung diproses.'}</p>}
-    <fieldset><legend className="mb-3 font-semibold">Tambah jasa / sparepart</legend><div className="grid gap-3 lg:grid-cols-2">{available.map(({ entry, id }) => <label key={id} className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 p-4 text-sm"><input type="checkbox" checked={items.includes(id)} onChange={() => setItems(items.includes(id) ? items.filter(item => item !== id) : [...items, id])} className="h-5 w-5 shrink-0 accent-[#122d68] focus-visible:ring-2 focus-visible:ring-blue-700" /><span className="min-w-0 flex-1"><span className="block font-medium">{entry.getNama()}</span><span className="mt-1 block text-xs text-slate-600">{entry.getKategori()} · {entry.getJenisLayanan()}</span></span><span className="font-semibold">{rupiah(entry.getHarga())}</span></label>)}</div>{!available.length && <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-600">{vehicle === '' ? 'Pilih kendaraan untuk melihat layanan yang sesuai.' : 'Belum ada layanan yang sesuai. Tambahkan di menu Jenis Servis.'}</p>}</fieldset>
-    <div className="border-t border-slate-200 pt-5"><h3 className="font-semibold">Rincian biaya</h3>{items.map(id => <div key={id} className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm"><span>{catalog[id].getNama()}</span><span>{rupiah(catalog[id].getHarga())}</span></div>)}<div className="mt-4 flex justify-between gap-3 text-lg font-bold"><span>Total · {items.length} item</span><span>{rupiah(total)}</span></div></div>
+    {mechanic && <p className="rounded-lg bg-blue-50 p-3 text-sm text-[#224471]">{aktif} kendaraan aktif pada {namaMontir}. {aktif > 0 ? 'Work order baru akan menunggu antrean.' : 'Work order baru akan langsung diproses.'}</p>}
+    <fieldset><legend className="mb-3 font-semibold">Tambah jasa / sparepart</legend><div className="grid gap-3 lg:grid-cols-2">{available.map(entry => <label key={entry.id} className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 p-4 text-sm"><input type="checkbox" checked={items.includes(entry.id)} onChange={() => setItems(items.includes(entry.id) ? items.filter(item => item !== entry.id) : [...items, entry.id])} className="h-5 w-5 shrink-0 accent-[#122d68] focus-visible:ring-2 focus-visible:ring-blue-700" /><span className="min-w-0 flex-1"><span className="block font-medium">{entry.nama}</span><span className="mt-1 block text-xs text-slate-600">{entry.kategori} · {entry.jenis}</span></span><span className="font-semibold">{rupiah(entry.harga)}</span></label>)}</div>{!available.length && <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-600">{vehicle === '' ? 'Pilih kendaraan untuk melihat layanan yang sesuai.' : 'Belum ada layanan yang sesuai. Tambahkan di menu Jenis Servis.'}</p>}</fieldset>
+    <div className="border-t border-slate-200 pt-5"><h3 className="font-semibold">Rincian biaya</h3>{items.map(id => <div key={id} className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm"><span>{catalog.find(entry => entry.id === id)?.nama}</span><span>{rupiah(hargaDari(id))}</span></div>)}<div className="mt-4 flex justify-between gap-3 text-lg font-bold"><span>Total · {items.length} item</span><span>{rupiah(total)}</span></div></div>
     <button className="min-h-12 rounded-xl bg-[#122d68] px-6 text-sm font-semibold text-white focus-visible:ring-2 focus-visible:ring-amber-600">Simpan & masukkan antrean</button>
     {message && <p role="status" className="rounded-lg bg-[#f1f4fa] p-4 text-sm">{message}</p>}
-    <p className="text-xs text-slate-600">Harga disalin saat work order disimpan. Pembayaran belum dilacak.</p>
+    <p className="text-xs text-slate-600">Total resmi dihitung server dari harga terbaru saat work order disimpan. Pembayaran belum dilacak.</p>
   </form>;
 }
 
 export default function App() {
-  return layanan ? <Aplikasi service={layanan.service} autentikasi={layanan.autentikasi} /> : <KonfigurasiKosong />;
-}
-
-function KonfigurasiKosong() {
-  return <div className="grid min-h-screen place-items-center bg-[#eef3ff] p-6 font-sans text-[#0b285f]"><div className="max-w-md rounded-2xl bg-white p-8 shadow-xl">
-    <h1 className="text-xl font-bold">Supabase belum dikonfigurasi</h1>
-    <p className="mt-3 text-sm leading-6 text-slate-600">Isi <code>VITE_SUPABASE_URL</code> dan <code>VITE_SUPABASE_ANON_KEY</code> di file <code>.env.local</code> (lokal) atau Environment Variables (Vercel), lalu jalankan ulang aplikasi.</p>
-  </div></div>;
-}
-
-function Aplikasi({ service: bengkelService, autentikasi }: { service: BengkelService; autentikasi: Autentikasi }) {
-  const [sesi, setSesi] = useState<Sesi | null>(null);
+  const [sesi, setSesi] = useState<SesiDto | null>(null);
   const [memulai, setMemulai] = useState(true);
   const [customerView, setCustomerView] = useState(false);
   const previewName = sesi?.nama ?? '';
@@ -321,49 +308,49 @@ function Aplikasi({ service: bengkelService, autentikasi }: { service: BengkelSe
   const [values, setValues] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useState(0);
-  const [snapshot, setSnapshot] = useState<SnapshotBengkel>(snapshotKosong);
+  const [data, setData] = useState<DataMuat>(dataKosong);
   const [memuat, setMemuat] = useState(true);
   const [galatMuat, setGalatMuat] = useState('');
-  // Data dimuat dari penyimpanan dan dibangun menjadi objek domain setiap revision berubah.
-  useEffect(() => {
-    let batal = false;
-    bengkelService.ambilSnapshot()
-      .then(hasil => { if (!batal) { setSnapshot(hasil); setGalatMuat(''); } })
-      .catch(error => { if (!batal) setGalatMuat(pesanDariError(error)); })
-      .finally(() => { if (!batal) setMemuat(false); });
-    return () => { batal = true; };
-  }, [revision]);
   // Memulihkan sesi login yang masih berlaku saat halaman dibuka.
   useEffect(() => {
-    autentikasi.sesiSaatIni()
-      .then(s => { if (s) { setSesi(s); setPage(s.peran === 'Kasir' ? 1 : 0); setRevision(r => r + 1); } })
-      .catch(() => undefined)
+    layananBengkel.pulihkanSesi()
+      .then(s => { if (s) { setSesi(s); setPage(s.peran === 'Kasir' ? 1 : 0); } })
+      .catch(error => setGalatMuat(pesanDariError(error)))
       .finally(() => setMemulai(false));
-  }, [autentikasi]);
+  }, []);
+  // Data dimuat dari API sesuai peran setiap sesi / revision berubah.
+  useEffect(() => {
+    if (memulai) return;
+    let batal = false;
+    layananBengkel.muat(sesi?.peran ?? null, customerView)
+      .then(hasil => { if (!batal) { setData(hasil); setGalatMuat(''); } })
+      .catch(error => {
+        if (batal) return;
+        setGalatMuat(pesanDariError(error));
+        if (error instanceof ApiError && error.kode === 401) { setSesi(null); setData(dataKosong); }
+      })
+      .finally(() => { if (!batal) setMemuat(false); });
+    return () => { batal = true; };
+  }, [revision, sesi, customerView, memulai]);
   // Halaman pelanggan/montir menyegarkan antrean tiap 10 detik (perubahan dari perangkat lain).
   useEffect(() => {
     if (mode !== 'customer' && mode !== 'mechanic') return;
     const timer = setInterval(() => setRevision(r => r + 1), 10000);
     return () => clearInterval(timer);
   }, [mode]);
-  const { bengkel, transaksi: transactions } = snapshot;
+  const transactions: Transaction[] = data.transaksi;
   const current = pages[page];
-  const mechanics = bengkel.namaMekanik();
-  const currentFields = (fields[page] || []).map(field =>
-    page === 1 && field.label === 'Pilih montir' ? { ...field, options: mechanics } : field);
+  const currentFields = fields[page] || [];
   async function login(username: string, password: string) {
-    const masuk = await autentikasi.masuk(username, password);
-    setSesi(masuk); setPage(masuk.peran === 'Kasir' ? 1 : 0); setValues({}); setNotice('');
-    setRevision(r => r + 1);
+    const masuk = await layananBengkel.login(username, password);
+    setSesi(masuk); setPage(masuk.peran === 'Kasir' ? 1 : 0); setValues({}); setNotice(''); setGalatMuat('');
   }
-  async function logout() {
-    try { await autentikasi.keluar(); } finally {
-      setSesi(null); setCustomerView(false); setValues({}); setNotice(''); setQueueNotice(''); setPage(0);
-      setSnapshot(snapshotKosong); setRevision(r => r + 1);
-    }
+  function logout() {
+    layananBengkel.logout();
+    setSesi(null); setCustomerView(false); setValues({}); setNotice(''); setQueueNotice(''); setPage(0); setData(dataKosong); setGalatMuat('');
   }
-  async function addWorkOrder(pelanggan: Pelanggan, mekanik: string, items: ItemServis[]) {
-    await bengkelService.buatWorkOrder(pelanggan, mekanik, items); // melempar AppException bila gagal
+  async function addWorkOrder(pelangganId: number, montirId: string, layananIds: number[]) {
+    await layananBengkel.buatWorkOrder(pelangganId, montirId, layananIds); // melempar ApiError bila gagal
     setRevision(r => r + 1);
   }
   async function save(e: React.FormEvent) {
@@ -373,7 +360,9 @@ function Aplikasi({ service: bengkelService, autentikasi }: { service: BengkelSe
       return;
     }
     try {
-      await bengkelService.simpanFormulir(current.title, values);
+      if (page === 0) await layananBengkel.tambahPetugas({ username: values['Username'] ?? '', password: values['Password'] ?? '', nama: values['Nama lengkap'] ?? '', umur: Number(values['Umur']), telepon: values['No. telepon'] ?? '', peran: values['Role'] ?? '' });
+      else if (page === 1) await layananBengkel.tambahPelanggan({ nama: values['Nama lengkap'] ?? '', telepon: values['No. telepon'] ?? '', jenis: values['Jenis kendaraan'] ?? '', merek: values['Merek kendaraan'] ?? '', spek: values['Spek kendaraan'] ?? '', plat: values['Plat kendaraan'] ?? '' });
+      else await layananBengkel.tambahLayanan({ nama: values['Nama servis'] ?? '', jenis: values['Jenis kendaraan'] ?? '', kategori: values['Kategori'] ?? '', harga: Number(values['Harga']) });
       setRevision(r => r + 1);
       setNotice(page === 1 ? 'Pelanggan dan kendaraan terdaftar. Lanjutkan ke Work Order untuk memilih jasa dan memasukkan antrean.' : page === 0 ? 'Akun petugas dibuat. Petugas dapat login dengan username dan password tersebut.' : 'Data berhasil disimpan.');
       setValues({});
@@ -381,7 +370,7 @@ function Aplikasi({ service: bengkelService, autentikasi }: { service: BengkelSe
   }
   async function complete(id: string) {
     try {
-      await bengkelService.selesaikanServis(id);
+      await layananBengkel.selesaikan(id);
       setRevision(r => r + 1);
       setQueueNotice('');
     } catch (error) { setQueueNotice(pesanDariError(error)); }
@@ -390,7 +379,7 @@ function Aplikasi({ service: bengkelService, autentikasi }: { service: BengkelSe
   if (memulai) return <div className="grid min-h-screen place-items-center bg-[#eef3ff] font-sans text-sm text-[#0b285f]">Memuat…</div>;
   if (mode === 'login') return <><LoginPage onCustomer={() => setCustomerView(true)} onLogin={login} />{banner}</>;
   if (mode === 'customer' || mode === 'mechanic') return <>
-    <ServicePage customer={mode === 'customer'} name={previewName} bengkel={bengkel} onComplete={complete} onBack={() => mode === 'customer' ? setCustomerView(false) : void logout()} />
+    <ServicePage customer={mode === 'customer'} name={previewName} tugas={data.tugas} onCek={plat => layananBengkel.cekPlat(plat)} onComplete={complete} onBack={() => mode === 'customer' ? setCustomerView(false) : logout()} />
     {banner}
     {queueNotice && <p role="alert" className="fixed bottom-5 left-5 right-5 rounded-xl bg-red-100 p-4 text-sm text-red-900">{queueNotice}</p>}
   </>;
@@ -424,7 +413,7 @@ function Aplikasi({ service: bengkelService, autentikasi }: { service: BengkelSe
       <main className="relative min-w-0 flex-1">
         <header className="flex h-20 items-center justify-between border-b border-slate-200 bg-white/80 px-6 lg:px-12">
           <p className="text-sm text-slate-600">Manajemen Bengkel <span className="mx-3 text-slate-500">/</span><span className="font-medium text-[#142b51]">{current.title}</span></p>
-          <button type="button" onClick={() => void logout()} className="min-h-11 shrink-0 rounded-lg border border-slate-200 px-4 text-sm font-medium text-[#163368] hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-700">Keluar</button>
+          <button type="button" onClick={logout} className="min-h-11 shrink-0 rounded-lg border border-slate-200 px-4 text-sm font-medium text-[#163368] hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-700">Keluar</button>
         </header>
         <div className="relative mx-auto max-w-[1180px] px-6 pb-8 pt-9 lg:px-12 lg:pt-11">
           <Icon name="gear" className="pointer-events-none absolute -right-12 top-5 h-56 w-56 text-[#e5eaf3]" />
@@ -432,7 +421,7 @@ function Aplikasi({ service: bengkelService, autentikasi }: { service: BengkelSe
             <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-[#142e66] text-white shadow-lg shadow-blue-950/10"><Icon name={current.icon} className="h-8 w-8" /></div>
             <div><p className="mb-1 text-xs font-semibold tracking-[0.16em] text-[#78602c]">ADMINISTRASI</p><h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{current.title}</h1><div className="mt-3 h-1 w-32 rounded-full bg-gradient-to-r from-[#b58e3d] to-[#e5cf99]" /></div>
           </div>
-          {page === 4 ? <WorkOrder customers={snapshot.pelanggan} catalog={snapshot.katalog} mechanics={mechanics} bengkel={bengkel} onSave={addWorkOrder} /> : page === 3 ? <TransactionHistory transactions={transactions} onAdd={() => { setPage(4); setValues({}); setNotice(''); }} /> : <section className="relative overflow-hidden rounded-2xl border border-[#dce2ec] bg-white shadow-[0_8px_40px_-16px_#19366525]">
+          {page === 4 ? <WorkOrder customers={data.pelanggan} catalog={data.layanan} montir={data.montir} onSave={addWorkOrder} /> : page === 3 ? <TransactionHistory transactions={transactions} onAdd={() => { setPage(4); setValues({}); setNotice(''); }} /> : <section className="relative overflow-hidden rounded-2xl border border-[#dce2ec] bg-white shadow-[0_8px_40px_-16px_#19366525]">
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-6 lg:px-8">
               <div><h2 className="text-lg font-semibold">Informasi {page === 0 ? 'petugas' : page === 1 ? 'pelanggan' : 'servis'}</h2><p className="mt-1 text-sm text-slate-600">{current.description}</p></div>
               <span className="hidden rounded-lg bg-[#f1f4f9] px-3 py-1.5 text-xs font-medium text-slate-600 lg:block">Entri baru</span>
@@ -458,7 +447,7 @@ function Aplikasi({ service: bengkelService, autentikasi }: { service: BengkelSe
               {notice && <p role="status" className="mt-5 rounded-lg bg-[#f0f4fa] p-3 text-sm text-[#224471]">{notice}</p>}
             </form>
           </section>}
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-600"><p className="flex items-center gap-2"><Icon name="shield" className="h-4 w-4" /> Data tersimpan di database Supabase</p><p>{memuat ? 'Memuat data…' : `${snapshot.jumlahEntri} entri tersimpan`}</p></div>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-600"><p className="flex items-center gap-2"><Icon name="shield" className="h-4 w-4" /> Data tersimpan di database Supabase lewat API server</p><p>{memuat ? 'Memuat data…' : `${data.pelanggan.length} pelanggan · ${transactions.length} transaksi`}</p></div>
           <footer className="mt-10 flex items-center justify-between border-t border-slate-200 pt-5 text-xs text-slate-600"><span>© {new Date().getFullYear()} Bengkel. All rights reserved.</span><span className="hidden sm:block">Sistem Manajemen Bengkel <span className="ml-2 rounded border border-slate-200 bg-white px-1.5 py-0.5">v1.0</span></span></footer>
         </div>
       </main>

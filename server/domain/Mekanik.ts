@@ -1,9 +1,9 @@
-import { InvalidArgumentException, NotFoundException } from './errors';
-import type { LayananServis } from './LayananServis';
-import { Orang } from './Orang';
-import type { OrderServis } from './OrderServis';
-import type { Pelanggan } from './Pelanggan';
-import { TugasServis } from './TugasServis';
+import { InvalidArgumentException, NotFoundException } from './errors.js';
+import type { LayananServis } from './LayananServis.js';
+import { Orang } from './Orang.js';
+import type { OrderServis } from './OrderServis.js';
+import type { Pelanggan } from './Pelanggan.js';
+import { TugasServis } from './TugasServis.js';
 
 /**
  * Mekanik mewarisi Orang dan merealisasikan LayananServis.

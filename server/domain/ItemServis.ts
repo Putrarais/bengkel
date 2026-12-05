@@ -1,6 +1,6 @@
-import { InvalidArgumentException } from './errors';
-import type { Kendaraan } from './Kendaraan';
-import { angkaTidakNegatif, wajibIsi } from './validasi';
+import { InvalidArgumentException } from './errors.js';
+import type { Kendaraan } from './Kendaraan.js';
+import { angkaTidakNegatif, wajibIsi } from './validasi.js';
 
 export type KategoriServis = 'Jasa' | 'Sparepart';
 export type JenisLayanan = 'Mobil' | 'Motor' | 'Semua';
