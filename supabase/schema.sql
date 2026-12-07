@@ -2,11 +2,11 @@
 -- Seluruh akses data lewat API di Vercel (service key). Browser TIDAK mengakses tabel ini langsung.
 
 -- ========== Bersihkan skema versi lama (Supabase Auth + akses langsung dari browser) ==========
-drop function if exists public.buat_petugas(text, text, text, text, int, text);
-drop function if exists public._buat_akun(text, text, text, text, int, text);
-drop function if exists public.entri_publik();
-drop function if exists public.peran();
 drop table if exists public.entri, public.selesai, public.profiles cascade;
+drop function if exists public.buat_petugas(text, text, text, text, int, text) cascade;
+drop function if exists public._buat_akun(text, text, text, text, int, text) cascade;
+drop function if exists public.entri_publik() cascade;
+drop function if exists public.peran() cascade;
 delete from auth.users where email like '%@bengkel.app';
 
 -- ========== Tabel ==========
