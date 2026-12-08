@@ -11,7 +11,7 @@ Browser (React + Tailwind)        Vercel (api/index.ts)                  Supabas
 - `src/` — antarmuka. Browser tidak memegang kunci basis data; semua data lewat JSON ke `/api`.
 - `api/index.ts` — fungsi Vercel, satu endpoint: `POST /api` dengan `{ "aksi": "...", "data": {...} }`.
 - `server/BengkelApi.ts` — validasi, pembatasan rute per peran, hitung total biaya, antrean; hanya `handle()` yang publik.
-- `server/domain/` — kelas OOP sesuai class diagram (Orang, Pelanggan, Mekanik, Kendaraan, Motor, Mobil, LayananServis, Bengkel, ...).
+- `server/domain/` — kelas OOP sesuai class diagram (Orang, Pelanggan, Mekanik, Kasir, Admin, Kendaraan, Motor, Mobil, LayananServis, Bengkel, ...).
 - `server/SupabaseRest.ts` — pembungkus HTTP ke PostgREST. `server/SupabaseRepositori.ts` — implementasi `Repositori`.
 - Exception: `InvalidArgumentException` (422), `RuntimeException` (500), dst., semua membawa kode HTTP dan dikirim sebagai JSON.
 - `supabase/schema.sql` — tabel, kunci asing, constraint, indeks unik, RLS, dan akun admin awal.

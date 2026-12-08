@@ -6,6 +6,8 @@ export type { JenisKendaraan } from './Kendaraan.js';
 export type { LayananServis } from './LayananServis.js';
 export { Pelanggan } from './Pelanggan.js';
 export { Mekanik } from './Mekanik.js';
+export { Kasir } from './Kasir.js';
+export { Admin } from './Admin.js';
 export { Bengkel } from './Bengkel.js';
 export { ItemServis } from './ItemServis.js';
 export { OrderServis } from './OrderServis.js';

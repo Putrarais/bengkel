@@ -1,6 +1,6 @@
 import {
-  AppException, Bengkel, ConflictException, ForbiddenException, InvalidArgumentException, ItemServis, Kendaraan,
-  Mekanik, NotFoundException, OrderServis, Pelanggan, UnauthorizedException, wajibIsi, type TugasServis,
+  Admin, AppException, Bengkel, ConflictException, ForbiddenException, InvalidArgumentException, ItemServis, Kendaraan,
+  Kasir, Mekanik, NotFoundException, OrderServis, Pelanggan, UnauthorizedException, wajibIsi, type TugasServis,
 } from './domain/index.js';
 import type { Keamanan } from './Keamanan.js';
 import type { PelangganRow, PetugasRow, Repositori, WorkOrderRow } from './Repositori.js';
@@ -88,7 +88,7 @@ export class BengkelApi {
     return { token: this.keamanan.buatToken(sesi), sesi };
   }
 
-  private async tambahPetugas({ data }: Konteks): Promise<{ id: string }> {
+  private async tambahPetugas({ data, pengguna }: Konteks): Promise<{ id: string }> {
     const username = wajibIsi(teks(data, 'username', 'Username'), 'Username').toLowerCase();
     if (!/^[a-z0-9_.-]{3,30}$/.test(username)) {
       throw new InvalidArgumentException('Username 3-30 karakter: huruf kecil, angka, titik, strip, atau underscore.');
@@ -101,7 +101,7 @@ export class BengkelApi {
     if (!SEMUA.includes(role)) throw new InvalidArgumentException('Role petugas tidak valid.');
     const nama = teks(data, 'nama', 'Nama lengkap');
     const telepon = teksOpsional(data, 'telepon');
-    const orang = new Mekanik(nama, telepon); // validasi nama & telepon lewat kelas Orang
+    const orang = this.admin(pengguna).daftarkanPetugas(role, nama, telepon); // subkelas Orang sesuai peran
     await this.repo.tambahPetugas({
       username, password_hash: this.keamanan.hash(password), nama: orang.getNama(), telepon: orang.getTelepon(), umur, role,
     });
@@ -110,10 +110,10 @@ export class BengkelApi {
 
   // ---------- Master data ----------
 
-  private async tambahLayanan({ data }: Konteks): Promise<LayananDto> {
+  private async tambahLayanan({ data, pengguna }: Konteks): Promise<LayananDto> {
     const harga = angka(data, 'harga', 'Harga');
     if (!Number.isInteger(harga)) throw new InvalidArgumentException('Harga harus bilangan bulat (rupiah).');
-    const item = new ItemServis(teks(data, 'nama', 'Nama servis'), teks(data, 'jenis', 'Jenis kendaraan'), teks(data, 'kategori', 'Kategori'), harga);
+    const item = this.admin(pengguna).tambahLayanan(teks(data, 'nama', 'Nama servis'), teks(data, 'jenis', 'Jenis kendaraan'), teks(data, 'kategori', 'Kategori'), harga);
     const baris = await this.repo.tambahLayanan({
       nama: item.getNama(), jenis_kendaraan: item.getJenisLayanan(), kategori: item.getKategori(), harga: item.getHarga(),
     });
@@ -124,11 +124,11 @@ export class BengkelApi {
     return (await this.repo.daftarLayanan()).map(baris => this.keLayananDto(baris));
   }
 
-  private async tambahPelanggan({ data }: Konteks): Promise<PelangganDto> {
+  private async tambahPelanggan({ data, pengguna }: Konteks): Promise<PelangganDto> {
     const kendaraan = Kendaraan.dari(
       teks(data, 'jenis', 'Jenis kendaraan'), teks(data, 'plat', 'Plat nomor'), teksOpsional(data, 'merek'), teksOpsional(data, 'spek'),
     );
-    const pelanggan = new Pelanggan(teks(data, 'nama', 'Nama pelanggan'), teksOpsional(data, 'telepon'), kendaraan);
+    const pelanggan = this.pelaksana(pengguna).daftarkanPelanggan(teks(data, 'nama', 'Nama pelanggan'), teksOpsional(data, 'telepon'), kendaraan);
     const baris = await this.repo.tambahPelanggan({
       nama: pelanggan.getNama(), telepon: pelanggan.getTelepon(), jenis_kendaraan: kendaraan.getJenis(),
       merek: kendaraan.getMerek(), spek: kendaraan.getSpek(), plat: kendaraan.getPlatNomor(),
@@ -150,7 +150,7 @@ export class BengkelApi {
 
   // ---------- Work order & antrean ----------
 
-  private async buatWorkOrder({ data }: Konteks): Promise<TugasDto> {
+  private async buatWorkOrder({ data, pengguna }: Konteks): Promise<TugasDto> {
     const idLayanan = [...new Set((Array.isArray(data.layananIds) ? data.layananIds : []).map(Number))];
     if (!idLayanan.length || idLayanan.some(id => !Number.isInteger(id))) {
       throw new InvalidArgumentException('Pilih minimal satu layanan.');
@@ -170,9 +170,10 @@ export class BengkelApi {
 
     // Total dihitung di server dari harga di basis data; harga kiriman klien diabaikan.
     const kendaraan = this.keKendaraan(pelangganRow);
-    const order = OrderServis.baru(
-      { id: 'baru', kode: 'baru', dicatatPada: new Date().toISOString(), urutan: 0 }, kendaraan,
+    const order = this.pelaksana(pengguna).buatWorkOrder(
+      new Pelanggan(pelangganRow.nama, pelangganRow.telepon, kendaraan),
       dipilih.map(r => new ItemServis(r.nama, r.jenis_kendaraan, r.kategori, r.harga)),
+      { id: 'baru', kode: 'baru', dicatatPada: new Date().toISOString(), urutan: 0 },
     );
     const rincian = dipilih.map(r => ({ nama: r.nama, kategori: r.kategori, harga: r.harga }));
     const baru = { pelanggan_id: pelangganRow.id, petugas_id: montir.id, total: order.getHarga() ?? 0, rincian };
@@ -245,6 +246,18 @@ export class BengkelApi {
   }
 
   // ---------- Internal ----------
+
+  /** Pelaku di model domain: Admin atau Kasir sesuai peran di token. */
+  private pelaksana(pengguna: SesiDto | null): Kasir {
+    if (pengguna?.peran === 'Admin') return new Admin(pengguna.nama);
+    if (pengguna?.peran === 'Kasir') return new Kasir(pengguna.nama);
+    throw new ForbiddenException('Peran Anda tidak diizinkan mengakses fitur ini.');
+  }
+
+  private admin(pengguna: SesiDto | null): Admin {
+    if (pengguna?.peran !== 'Admin') throw new ForbiddenException('Hanya Admin yang diizinkan.');
+    return new Admin(pengguna.nama);
+  }
 
   /** Membangun objek domain Bengkel (mekanik + antreannya) dari basis data. */
   private async muat(): Promise<{ bengkel: Bengkel; montir: PetugasRow[]; baris: Map<string, WorkOrderRow> }> {
