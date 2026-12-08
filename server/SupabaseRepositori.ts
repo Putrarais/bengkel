@@ -45,6 +45,10 @@ export class SupabaseRepositori implements Repositori {
     }
   }
 
+  async hapusPelanggan(id: number): Promise<void> {
+    await this.rest.hapus('pelanggan', { id: `eq.${id}` });
+  }
+
   daftarLayanan() {
     return this.rest.pilih<LayananRow>('layanan', { select: '*', order: 'id.asc', limit: '1000' });
   }
@@ -68,5 +72,9 @@ export class SupabaseRepositori implements Repositori {
 
   async ubahStatusWorkOrder(id: number, status: StatusWorkOrder, selesaiPada?: string): Promise<void> {
     await this.rest.ubah('work_order', { id: `eq.${id}` }, { status, ...(selesaiPada ? { selesai_pada: selesaiPada } : {}) });
+  }
+
+  async hapusWorkOrder(id: number): Promise<void> {
+    await this.rest.hapus('work_order', { id: `eq.${id}` });
   }
 }

@@ -28,6 +28,10 @@ export class SupabaseRest {
     await this.kirim('PATCH', this.alamat(tabel, filter), nilai, 'return=minimal');
   }
 
+  async hapus(tabel: string, filter: Record<string, string>): Promise<void> {
+    await this.kirim('DELETE', this.alamat(tabel, filter), undefined, 'return=minimal');
+  }
+
   private alamat(tabel: string, parameter: Record<string, string> = {}): string {
     const query = new URLSearchParams(parameter).toString();
     return `${this.basis}/${tabel}${query ? `?${query}` : ''}`;
@@ -54,6 +58,9 @@ export class SupabaseRest {
 
     const galat = (await respon.json().catch(() => ({}))) as { code?: string; message?: string; details?: string };
     if (galat.code === '23505') throw new ConflictException('Data sudah ada (duplikat).');
+    if (metode === 'DELETE' && galat.code === '23503') {
+      throw new ConflictException('Data tidak dapat dihapus karena masih digunakan oleh work order.');
+    }
     if (galat.code === '23503' || galat.code === '23514' || galat.code === '22P02' || galat.code === '23502') {
       throw new InvalidArgumentException('Data tidak memenuhi aturan basis data.');
     }

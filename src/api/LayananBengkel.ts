@@ -41,6 +41,8 @@ export class LayananBengkel {
   buatWorkOrder(pelangganId: number, montirId: string, layananIds: number[]) {
     return this.api.panggil<TugasDto>('buatWorkOrder', { pelangganId, montirId, layananIds });
   }
+  hapusPelanggan(id: number) { return this.api.panggil<{ id: number }>('hapusPelanggan', { id }); }
+  hapusWorkOrder(id: string | number) { return this.api.panggil<{ id: number; selanjutnya: string | null }>('hapusWorkOrder', { id }); }
   selesaikan(id: string) { return this.api.panggil('selesaikan', { id: Number(id) }); }
   cekPlat(plat: string) { return this.api.panggil<TugasDto | null>('cekPlat', { plat }); }
 

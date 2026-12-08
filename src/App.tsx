@@ -82,9 +82,9 @@ function MagneticActions({ onReset }: { onReset: () => void }) {
   );
 }
 
-function ServicePage({ customer, name, tugas, onCek, onComplete, onBack }: {
+function ServicePage({ customer, name, tugas, onCek, onComplete, onDelete, onBack }: {
   customer: boolean; name: string; tugas: TugasDto[]; onCek: (plat: string) => Promise<TugasDto | null>;
-  onComplete: (id: string) => void; onBack: () => void;
+  onComplete: (id: string) => void; onDelete?: (id: string) => void; onBack: () => void;
 }) {
   const [plate, setPlate] = useState('');
   const [searched, setSearched] = useState('');
@@ -108,6 +108,11 @@ function ServicePage({ customer, name, tugas, onCek, onComplete, onBack }: {
         {!customer && active[0]?.id === entry.id && (
           <button type="button" onClick={() => onComplete(entry.id)} aria-label={`Selesaikan servis ${entry.plat}`} className="min-h-11 rounded-lg bg-[#236537] px-4 text-sm font-semibold text-white hover:bg-[#194c29] focus-visible:ring-2 focus-visible:ring-green-700 focus-visible:ring-offset-2">
             Selesai
+          </button>
+        )}
+        {!customer && onDelete && (
+          <button type="button" onClick={() => { if (window.confirm(`Hapus antrean servis ${entry.plat}?`)) onDelete(entry.id); }} aria-label={`Hapus antrean servis ${entry.plat}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-sm font-medium text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2">
+            <Icon name="trash" className="h-4 w-4" /> Hapus
           </button>
         )}
       </span>
@@ -205,11 +210,17 @@ function LoginPage({ onLogin, onCustomer }: { onLogin: (username: string, passwo
 
 const rupiah = (value: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
 
-function TransactionHistory({ transactions, onAdd }: { transactions: Transaction[]; onAdd: () => void }) {
+function TransactionHistory({ transactions, onAdd, onDelete }: { transactions: Transaction[]; onAdd: () => void; onDelete: (id: string) => Promise<void> }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Semua status');
   const [date, setDate] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  async function handleDelete(item: Transaction) {
+    if (!window.confirm(`Hapus transaksi ${item.id} (${item.plate})?`)) return;
+    setDeleteError('');
+    try { await onDelete(item.id); } catch (error) { setDeleteError(pesanDariError(error)); }
+  }
   const filtered = transactions.filter(item =>
     `${item.name} ${item.plate} ${item.service} ${item.id}`.toLowerCase().includes(query.toLowerCase())
     && (filter === 'Semua status' || item.status === filter)
@@ -233,10 +244,11 @@ function TransactionHistory({ transactions, onAdd }: { transactions: Transaction
         <select aria-label="Filter status servis" value={filter} onChange={e => setFilter(e.target.value)} className="min-h-12 min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm focus-visible:ring-2 focus-visible:ring-blue-700">{['Semua status', 'Menunggu', 'Sedang diproses', 'Selesai'].map(option => <option key={option}>{option}</option>)}</select>
         <input aria-label="Filter tanggal transaksi (UTC)" type="date" value={date} onChange={e => setDate(e.target.value)} className="min-h-12 min-w-0 rounded-lg border border-slate-300 px-3 text-sm focus-visible:ring-2 focus-visible:ring-blue-700" />
       </div>
+      {deleteError && <p role="alert" className="mx-6 mb-4 rounded-lg bg-red-100 p-3 text-sm text-red-900">{deleteError}</p>}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="border-y border-slate-200 bg-[#f4f6fb] text-slate-600"><tr>{['Transaksi / Tanggal', 'Pelanggan / Plat', 'Jenis servis', 'Biaya', 'Status', 'Detail'].map(label => <th key={label} scope="col" className="px-5 py-4 font-medium">{label}</th>)}</tr></thead>
-          <tbody>{filtered.slice().reverse().map(item => <TransactionRow key={item.id} item={item} expanded={expanded === item.id} onToggle={() => setExpanded(expanded === item.id ? null : item.id)} />)}</tbody>
+          <thead className="border-y border-slate-200 bg-[#f4f6fb] text-slate-600"><tr>{['Transaksi / Tanggal', 'Pelanggan / Plat', 'Jenis servis', 'Biaya', 'Status', 'Aksi'].map(label => <th key={label} scope="col" className="px-5 py-4 font-medium">{label}</th>)}</tr></thead>
+          <tbody>{filtered.slice().reverse().map(item => <TransactionRow key={item.id} item={item} expanded={expanded === item.id} onToggle={() => setExpanded(expanded === item.id ? null : item.id)} onDelete={() => handleDelete(item)} />)}</tbody>
         </table>
       </div>
       {!filtered.length && <div className="px-6 py-14 text-center"><Icon name="grid" className="mx-auto mb-4 h-10 w-10 text-[#355583]" /><h3 className="font-semibold">{transactions.length ? 'Tidak ada transaksi yang cocok' : 'Belum ada transaksi'}</h3><p className="mt-2 text-sm text-slate-600">{transactions.length ? 'Ubah pencarian atau filter untuk melihat transaksi lainnya.' : 'Daftarkan pelanggan, lalu pilih jasa di Work Order untuk membuat transaksi.'}</p></div>}
@@ -246,14 +258,14 @@ function TransactionHistory({ transactions, onAdd }: { transactions: Transaction
   </div>;
 }
 
-function TransactionRow({ item, expanded, onToggle }: { item: Transaction; expanded: boolean; onToggle: () => void }) {
+function TransactionRow({ item, expanded, onToggle, onDelete }: { item: Transaction; expanded: boolean; onToggle: () => void; onDelete: () => void }) {
   return <>
     <tr className="border-b border-slate-100">
       <td className="px-5 py-5"><p className="font-semibold">{item.id}</p><p className="mt-1 text-slate-600">{Number.isNaN(Date.parse(item.date)) ? 'Tanggal tidak tersedia' : new Date(item.date).toLocaleDateString('id-ID', { timeZone: 'UTC' })}</p></td>
       <td className="px-5 py-5"><p className="font-medium">{item.name}</p><p className="mt-1 text-slate-600">{item.plate}</p></td>
       <td className="px-5 py-5">{item.service}</td><td className="whitespace-nowrap px-5 py-5 font-medium">{item.price === null ? 'Belum tercatat' : rupiah(item.price)}</td>
       <td className="px-5 py-5"><span className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold ${item.status === 'Selesai' ? 'bg-green-100 text-green-800' : item.status === 'Sedang diproses' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}`}>{item.status}</span></td>
-      <td className="px-5 py-5"><button aria-expanded={expanded} onClick={onToggle} className="min-h-11 rounded-lg border border-slate-300 px-3 font-medium focus-visible:ring-2 focus-visible:ring-blue-700">{expanded ? 'Tutup' : 'Lihat'}</button></td>
+      <td className="px-5 py-5"><div className="flex flex-wrap items-center gap-2"><button aria-expanded={expanded} onClick={onToggle} className="min-h-11 rounded-lg border border-slate-300 px-3 font-medium focus-visible:ring-2 focus-visible:ring-blue-700">{expanded ? 'Tutup' : 'Lihat'}</button><button type="button" onClick={onDelete} aria-label={`Hapus transaksi ${item.id}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 font-medium text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-600"><Icon name="trash" className="h-4 w-4" /> Hapus</button></div></td>
     </tr>
     {expanded && <tr><td colSpan={6} className="border-b border-slate-200 bg-[#f6f8fc] px-5 py-5"><div className="flex flex-wrap gap-x-12 gap-y-3 text-sm"><p><span className="text-slate-600">Montir: </span>{item.mechanic}</p><p><span className="text-slate-600">Waktu pencatatan: </span>{item.date}</p><p><span className="text-slate-600">Pembayaran: </span>Belum dilacak</p><button type="button" onClick={() => cetakNota(item)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 font-medium focus-visible:ring-2 focus-visible:ring-blue-700">Cetak nota</button></div></td></tr>}
   </>;
@@ -375,11 +387,29 @@ export default function App() {
       setQueueNotice('');
     } catch (error) { setQueueNotice(pesanDariError(error)); }
   }
+  async function removeWorkOrder(id: string) {
+    try {
+      await layananBengkel.hapusWorkOrder(id);
+      setRevision(r => r + 1);
+      setQueueNotice('');
+    } catch (error) { setQueueNotice(pesanDariError(error)); }
+  }
+  async function removeTransaction(id: string) {
+    await layananBengkel.hapusWorkOrder(id);
+    setRevision(r => r + 1);
+  }
+  async function removePelanggan(id: number) {
+    try {
+      await layananBengkel.hapusPelanggan(id);
+      setRevision(r => r + 1);
+      setNotice('Data pelanggan berhasil dihapus.');
+    } catch (error) { setNotice(pesanDariError(error)); }
+  }
   const banner = galatMuat ? <p role="alert" className="fixed bottom-5 left-5 right-5 z-50 rounded-xl bg-red-100 p-4 text-sm text-red-900">{galatMuat}</p> : null;
   if (memulai) return <div className="grid min-h-screen place-items-center bg-[#eef3ff] font-sans text-sm text-[#0b285f]">Memuat…</div>;
   if (mode === 'login') return <><LoginPage onCustomer={() => setCustomerView(true)} onLogin={login} />{banner}</>;
   if (mode === 'customer' || mode === 'mechanic') return <>
-    <ServicePage customer={mode === 'customer'} name={previewName} tugas={data.tugas} onCek={plat => layananBengkel.cekPlat(plat)} onComplete={complete} onBack={() => mode === 'customer' ? setCustomerView(false) : logout()} />
+    <ServicePage customer={mode === 'customer'} name={previewName} tugas={data.tugas} onCek={plat => layananBengkel.cekPlat(plat)} onComplete={complete} onDelete={mode === 'mechanic' ? removeWorkOrder : undefined} onBack={() => mode === 'customer' ? setCustomerView(false) : logout()} />
     {banner}
     {queueNotice && <p role="alert" className="fixed bottom-5 left-5 right-5 rounded-xl bg-red-100 p-4 text-sm text-red-900">{queueNotice}</p>}
   </>;
@@ -421,7 +451,7 @@ export default function App() {
             <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-[#142e66] text-white shadow-lg shadow-blue-950/10"><Icon name={current.icon} className="h-8 w-8" /></div>
             <div><p className="mb-1 text-xs font-semibold tracking-[0.16em] text-[#78602c]">ADMINISTRASI</p><h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{current.title}</h1><div className="mt-3 h-1 w-32 rounded-full bg-gradient-to-r from-[#b58e3d] to-[#e5cf99]" /></div>
           </div>
-          {page === 4 ? <WorkOrder customers={data.pelanggan} catalog={data.layanan} montir={data.montir} onSave={addWorkOrder} /> : page === 3 ? <TransactionHistory transactions={transactions} onAdd={() => { setPage(4); setValues({}); setNotice(''); }} /> : <section className="relative overflow-hidden rounded-2xl border border-[#dce2ec] bg-white shadow-[0_8px_40px_-16px_#19366525]">
+          {page === 4 ? <WorkOrder customers={data.pelanggan} catalog={data.layanan} montir={data.montir} onSave={addWorkOrder} /> : page === 3 ? <TransactionHistory transactions={transactions} onAdd={() => { setPage(4); setValues({}); setNotice(''); }} onDelete={removeTransaction} /> : <><section className="relative overflow-hidden rounded-2xl border border-[#dce2ec] bg-white shadow-[0_8px_40px_-16px_#19366525]">
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-6 lg:px-8">
               <div><h2 className="text-lg font-semibold">Informasi {page === 0 ? 'petugas' : page === 1 ? 'pelanggan' : 'servis'}</h2><p className="mt-1 text-sm text-slate-600">{current.description}</p></div>
               <span className="hidden rounded-lg bg-[#f1f4f9] px-3 py-1.5 text-xs font-medium text-slate-600 lg:block">Entri baru</span>
@@ -446,7 +476,40 @@ export default function App() {
               </div>
               {notice && <p role="status" className="mt-5 rounded-lg bg-[#f0f4fa] p-3 text-sm text-[#224471]">{notice}</p>}
             </form>
-          </section>}
+          </section>
+          {page === 1 && (
+            <section className="relative mt-6 overflow-hidden rounded-2xl border border-[#dce2ec] bg-white shadow-[0_8px_40px_-16px_#19366525]">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-6 py-5 lg:px-8">
+                <div><h2 className="text-lg font-semibold">Daftar pelanggan</h2><p className="mt-1 text-sm text-slate-600">Pelanggan dan kendaraan yang sudah terdaftar.</p></div>
+                <span className="rounded-lg bg-[#f1f4f9] px-3 py-1.5 text-xs font-medium text-slate-600">{data.pelanggan.length} pelanggan</span>
+              </div>
+              {data.pelanggan.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[680px] text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-[#f4f6fb] text-slate-600">
+                      <tr>{['Pelanggan', 'Kendaraan', 'Plat', 'Aksi'].map(label => <th key={label} scope="col" className="px-6 py-4 font-medium">{label}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {data.pelanggan.map(entry => (
+                        <tr key={entry.id} className="border-b border-slate-100">
+                          <td className="px-6 py-4"><p className="font-medium">{entry.nama}</p><p className="mt-0.5 text-xs text-slate-600">{entry.telepon || '-'}</p></td>
+                          <td className="px-6 py-4"><p>{entry.jenis}{entry.merek ? ` · ${entry.merek}` : ''}</p>{entry.spek && <p className="mt-0.5 text-xs text-slate-600">{entry.spek}</p>}</td>
+                          <td className="px-6 py-4 font-semibold tracking-wide">{entry.plat}</td>
+                          <td className="px-6 py-4">
+                            <button type="button" onClick={() => { if (window.confirm(`Hapus data pelanggan ${entry.nama} (${entry.plat})?`)) removePelanggan(entry.id); }} aria-label={`Hapus pelanggan ${entry.nama}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 font-medium text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-600">
+                              <Icon name="trash" className="h-4 w-4" /> Hapus
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="px-6 py-8 text-center text-sm text-slate-600">Belum ada data pelanggan terdaftar.</p>
+              )}
+            </section>
+          )}</>}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-600"><p className="flex items-center gap-2"><Icon name="shield" className="h-4 w-4" /> Data tersimpan di database Supabase lewat API server</p><p>{memuat ? 'Memuat data…' : `${data.pelanggan.length} pelanggan · ${transactions.length} transaksi`}</p></div>
           <footer className="mt-10 flex items-center justify-between border-t border-slate-200 pt-5 text-xs text-slate-600"><span>© {new Date().getFullYear()} Bengkel. All rights reserved.</span><span className="hidden sm:block">Sistem Manajemen Bengkel <span className="ml-2 rounded border border-slate-200 bg-white px-1.5 py-0.5">v1.0</span></span></footer>
         </div>

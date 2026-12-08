@@ -46,9 +46,11 @@ export class BengkelApi {
     daftarLayanan: { hak: ADMIN_KASIR, jalankan: () => this.daftarLayanan() },
     tambahPelanggan: { hak: ADMIN_KASIR, jalankan: k => this.tambahPelanggan(k) },
     daftarPelanggan: { hak: ADMIN_KASIR, jalankan: () => this.daftarPelanggan() },
+    hapusPelanggan: { hak: ADMIN_KASIR, jalankan: k => this.hapusPelanggan(k) },
     daftarMontir: { hak: ADMIN_KASIR, jalankan: () => this.daftarMontir() },
     buatWorkOrder: { hak: ADMIN_KASIR, jalankan: k => this.buatWorkOrder(k) },
     daftarWorkOrder: { hak: ADMIN_KASIR, jalankan: () => this.daftarWorkOrder() },
+    hapusWorkOrder: { hak: SEMUA, jalankan: k => this.hapusWorkOrder(k) },
     antreanSaya: { hak: ['Montir'], jalankan: k => this.antreanSaya(k) },
     selesaikan: { hak: ['Montir'], jalankan: k => this.selesaikan(k) },
   };
@@ -141,6 +143,14 @@ export class BengkelApi {
     return (await this.repo.daftarPelanggan()).map(baris => this.kePelangganDto(baris));
   }
 
+  private async hapusPelanggan({ data }: Konteks): Promise<{ id: number }> {
+    const id = angka(data, 'id', 'ID pelanggan');
+    const pelanggan = await this.repo.cariPelanggan(id);
+    if (!pelanggan) throw new NotFoundException('Pelanggan tidak ditemukan.');
+    await this.repo.hapusPelanggan(id);
+    return { id };
+  }
+
   private async daftarMontir(): Promise<MontirDto[]> {
     const { bengkel, montir } = await this.muat();
     return montir.map(m => ({
@@ -229,6 +239,37 @@ export class BengkelApi {
     const berikutnya = mekanik.antreanAktif()[0];
     if (berikutnya) await this.repo.ubahStatusWorkOrder(Number(berikutnya.id), 'Proses');
     return { selanjutnya: berikutnya?.kode ?? null };
+  }
+
+  private async hapusWorkOrder({ data, pengguna }: Konteks): Promise<{ id: number; selanjutnya: string | null }> {
+    const mentah = data.id;
+    const id = typeof mentah === 'string' && /^TRX-\d+$/i.test(mentah.trim())
+      ? Number(mentah.trim().slice(4))
+      : angka(data, 'id', 'ID work order');
+    if (!Number.isInteger(id) || id <= 0) throw new InvalidArgumentException('ID work order tidak valid.');
+    const baris = await this.repo.cariWorkOrder(id);
+    if (!baris) throw new NotFoundException('Work order tidak ditemukan.');
+    if (pengguna?.peran === 'Montir' && baris.petugas.id !== pengguna.id) {
+      throw new ForbiddenException('Work order ini bukan antrean Anda.');
+    }
+
+    let berikutnyaId: number | null = null;
+    let berikutnyaKode: string | null = null;
+    if (baris.status === 'Proses') {
+      const { bengkel } = await this.muat();
+      const mekanik = bengkel.cariMekanik(baris.petugas.nama);
+      const berikutnya = mekanik?.antreanAktif().find(t => t.id !== String(id));
+      if (berikutnya) {
+        berikutnyaId = Number(berikutnya.id);
+        berikutnyaKode = berikutnya.kode;
+      }
+    }
+
+    await this.repo.hapusWorkOrder(id);
+    if (berikutnyaId !== null) {
+      await this.repo.ubahStatusWorkOrder(berikutnyaId, 'Proses');
+    }
+    return { id, selanjutnya: berikutnyaKode };
   }
 
   // ---------- Halaman publik ----------

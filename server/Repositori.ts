@@ -23,6 +23,7 @@ export interface Repositori {
   daftarPelanggan(): Promise<PelangganRow[]>;
   cariPelanggan(id: number): Promise<PelangganRow | null>;
   tambahPelanggan(baris: PelangganBaru): Promise<PelangganRow>;
+  hapusPelanggan(id: number): Promise<void>;
   daftarLayanan(): Promise<LayananRow[]>;
   tambahLayanan(baris: LayananBaru): Promise<LayananRow>;
   /** Work order terbaru (paling banyak `batas`), diurutkan naik menurut id. */
@@ -30,4 +31,5 @@ export interface Repositori {
   cariWorkOrder(id: number): Promise<WorkOrderRow | null>;
   tambahWorkOrder(baris: WorkOrderBaru): Promise<{ id: number; dibuat: string }>;
   ubahStatusWorkOrder(id: number, status: StatusWorkOrder, selesaiPada?: string): Promise<void>;
+  hapusWorkOrder(id: number): Promise<void>;
 }
